@@ -1,543 +1,135 @@
-# Enterprise IT Support Agentic RAG Copilot
+# DocFirst: IT Help Desk Assistant
 
-An end-to-end **Forward Deployed Engineer (FDE) project** that turns a notebook-style Agentic RAG workflow into a deployable internal product using **LangGraph, FastAPI, Pinecone, Groq, Tavily, HTML, CSS, and JavaScript**.
+DocFirst answers employee IT questions from company documents first. It searches the public web only when those documents don't hold enough to answer, and it shows how it reached each answer.
 
----
+## Why
 
-## 1. Business Problem
+IT help desks get the same questions again and again: VPN setup, password resets, MFA, software access. The answers are usually written down, but hard to find. A general chatbot may also invent company policy. DocFirst grades the evidence it retrieves before it answers from it.
 
-### Customer
-**NovaRetail**, a fictional 3,000-employee retail company.
-
-### Problem
-The internal IT team maintains many documents: VPN instructions, password rules, MFA policy, software installation rules, laptop troubleshooting guides, and service-desk runbooks.
-
-Employees still create repetitive support tickets because:
-
-- They do not know where the correct document is.
-- Traditional keyword search returns too many results.
-- A normal chatbot may hallucinate an answer.
-- Internal documents can be incomplete or outdated.
-- Some questions require current vendor information from the public web.
-
-### Example
-An employee asks:
-
-> **“How do I connect to the company VPN from home?”**
-
-The answer exists in the private company KB, so the system should **not search the public internet**.
-
-Another employee asks:
-
-> **“What is the latest Microsoft Teams outage guidance?”**
-
-The internal KB may not contain current outage information. The system should recognize weak private evidence, use an external search, grade that evidence, and answer with an external-source warning.
-
-### Business Goal
-Build a secure IT Support Copilot that:
-
-1. Searches trusted private knowledge first.
-2. Checks whether retrieved evidence is good enough.
-3. Uses web search only when private knowledge is insufficient.
-4. Rewrites weak queries and retries.
-5. Generates grounded answers.
-6. Shows the decision path for transparency and debugging.
-7. Lets authorized staff add new company documents.
-
----
-
-## 2. Why This Is an FDE Project
-
-A Forward Deployed Engineer does more than create an LLM notebook. The FDE must turn the customer's problem into a usable product.
-
-```text
-Customer Problem
-      ↓
-Discovery & Requirements
-      ↓
-Solution Architecture
-      ↓
-Data / Knowledge Integration
-      ↓
-Agentic RAG Development
-      ↓
-API Development
-      ↓
-User Interface
-      ↓
-Security + Audit + Testing
-      ↓
-Deployment
-      ↓
-Observe + Improve
-```
-
-This repository demonstrates each layer.
-
----
-
-## 3. Simple Architecture
-
-```text
-                   ┌─────────────────────┐
-                   │   Employee / User   │
-                   └──────────┬──────────┘
-                              │
-                              ▼
-                   ┌─────────────────────┐
-                   │ HTML/CSS/JavaScript │
-                   │      Web UI         │
-                   └──────────┬──────────┘
-                              │ POST /api/chat
-                              ▼
-                   ┌─────────────────────┐
-                   │       FastAPI       │
-                   └──────────┬──────────┘
-                              │
-                              ▼
-                   ┌─────────────────────┐
-                   │     LangGraph       │
-                   │ Agentic RAG Control │
-                   └──────────┬──────────┘
-                              │
-               ┌──────────────┴──────────────┐
-               │                             │
-               ▼                             ▼
-       ┌───────────────┐              ┌──────────────┐
-       │ Private KB    │              │ Tavily Web   │
-       │ Pinecone      │              │ Search       │
-       └───────┬───────┘              └──────┬───────┘
-               │                             │
-               └──────────────┬──────────────┘
-                              ▼
-                     ┌────────────────┐
-                     │ Groq LLM       │
-                     │ Grounded Answer│
-                     └────────────────┘
-```
-
----
-
-## 4. Agentic RAG Workflow
-
-This follows the same core implementation pattern as the reference notebook.
+## How it works
 
 ```text
 Question
-   ↓
-[1] Route Question
-   ├── Greeting / simple chat ─────────────→ Direct Answer
-   │
-   └── IT support question
-                ↓
-[2] Retrieve from Private Pinecone KB
-                ↓
-[3] Grade Private Evidence
-       ┌────────┴────────┐
-       │                 │
-     GOOD               WEAK
-       │                 │
-       ▼                 ▼
-Generate from KB    [4] Tavily Web Search
-                         ↓
-                  [5] Grade Web Evidence
-                    ┌────┴─────┐
-                    │          │
-                  GOOD        WEAK
-                    │          │
-                    ▼          ▼
-              Generate Web  [6] Rewrite Query
-                               ↓
-                         Retry Private KB
-                               ↓
-                        Max retry reached?
-                               ↓
-                    Insufficient Evidence
+  └─ Route ── greeting or small talk ──> reply directly
+       │
+       └─ IT question
+            └─ Search company documents (Pinecone, top 4 chunks)
+                 └─ Grade the evidence
+                      ├─ good ──> answer from company documents
+                      └─ weak ──> search the web (Tavily)
+                                    └─ Grade the results
+                                         ├─ good ──> answer, marked as web information
+                                         └─ weak ──> rewrite the question and retry once,
+                                                     then report insufficient evidence
 ```
 
-### Why Agentic?
+## Features
 
-Normal RAG does approximately this:
+- Routing, grading, query rewriting and retry as a LangGraph state machine
+- Source citations and a step-by-step trace for every answer
+- Upload of PDF, TXT, Markdown and DOCX files, protected by an admin key
+- SQLite log of each question, its source and its decision path
+- FastAPI backend with a plain HTML, CSS and JavaScript front end
 
-```text
-Question → Retrieve → Generate
-```
+## Tech stack
 
-This project makes decisions:
+| Part | Technology |
+|---|---|
+| Workflow | LangGraph |
+| Language model | `openai/gpt-oss-20b`, served by Groq |
+| Embeddings | `llama-text-embed-v2`, hosted by Pinecone |
+| Vector database | Pinecone (serverless) |
+| Web search | Tavily |
+| Backend | FastAPI |
+| Audit log | SQLite |
 
-```text
-Question
- → Route
- → Retrieve
- → Evaluate evidence
- → Choose KB or Web
- → Rewrite if needed
- → Retry
- → Generate grounded answer
-```
+## Setup
 
-The system therefore controls **what to do next** based on its current state.
-
----
-
-## 5. Main Technology Stack
-
-| Layer | Technology | Purpose |
-|---|---|---|
-| Agent workflow | LangGraph | Stateful routing and conditional decisions |
-| LLM | Groq | Routing, grading, rewriting, answer generation |
-| Embeddings | HuggingFace `all-MiniLM-L6-v2` | Local 384-dimensional embeddings |
-| Vector DB | Pinecone | Private enterprise knowledge base |
-| External search | Tavily | Fallback when company KB is insufficient |
-| API | FastAPI | Backend and REST endpoints |
-| Frontend | HTML/CSS/JavaScript | Employee-facing interface |
-| Audit | SQLite | Basic decision-path logging |
-| Packaging | Docker | Reproducible deployment |
-
----
-
-## 6. Project Structure
-
-```text
-FDE_Agentic_RAG_IT_Copilot/
-│
-├── app/
-│   ├── api/
-│   │   └── routes.py              # Chat, health and ingestion APIs
-│   │
-│   ├── core/
-│   │   ├── config.py              # Environment configuration
-│   │   └── logging.py             # Logging configuration
-│   │
-│   ├── rag/
-│   │   ├── state.py               # LangGraph state + structured decisions
-│   │   ├── vectorstore.py         # Pinecone + embeddings
-│   │   └── workflow.py            # Complete Agentic RAG graph
-│   │
-│   ├── services/
-│   │   ├── audit.py               # SQLite query audit
-│   │   └── ingestion.py           # PDF/TXT/MD/DOCX loading + chunking
-│   │
-│   └── main.py                    # FastAPI application
-│
-├── data/
-│   └── sample_kb/
-│       ├── company_it_handbook.md
-│       └── service_desk_runbook.md
-│
-├── static/
-│   ├── css/style.css
-│   └── js/app.js
-│
-├── templates/
-│   └── index.html
-│
-├── tests/
-│   └── test_ingestion.py
-│
-├── uploads/
-├── .env.example
-├── Dockerfile
-├── ingest_sample_kb.py
-├── requirements.txt
-├── run.py
-└── README.md
-```
-
----
-
-## 7. Setup
-
-### Step 1 — Create virtual environment
+You need Python 3.12 and API keys for Groq, Pinecone and Tavily. All three have free plans. Python 3.14 is not supported, because `langchain-pinecone` requires an earlier version.
 
 ```bash
-python -m venv venv
-```
-
-Windows:
-
-```bash
-venv\Scripts\activate
-```
-
-macOS/Linux:
-
-```bash
-source venv/bin/activate
-```
-
-### Step 2 — Install dependencies
-
-```bash
+python3 -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### Step 3 — Configure environment
-
-Create a `.env` file in the project root directory with the following variables:
+Create a `.env` file in the project root:
 
 ```env
-# LLM API Keys
-GROQ_API_KEY=your_groq_api_key_here
-OPENAI_API_KEY=your_openai_api_key_here
-
-# External Search
-TAVILY_API_KEY=your_tavily_api_key_here
-
-# Vector Database (Pinecone)
-PINECONE_API_KEY=your_pinecone_api_key_here
-PINECONE_INDEX_NAME=fde-it-support-rag
-PINECONE_NAMESPACE=company-it-kb
-
-# LLM Models
+GROQ_API_KEY=your_groq_key
+PINECONE_API_KEY=your_pinecone_key
+TAVILY_API_KEY=your_tavily_key
 GROQ_MODEL=openai/gpt-oss-20b
-OPENAI_MODEL=gpt-4o-mini
-EMBEDDING_MODEL=text-embedding-3-small
-
-# Security
-ADMIN_API_KEY=change-me-in-production
-
-# Application Settings
-APP_ENV=development
+EMBEDDING_MODEL=llama-text-embed-v2
+PINECONE_INDEX_NAME=docfirst-free
+PINECONE_NAMESPACE=company-it-kb
+ADMIN_API_KEY=choose_a_password
 ```
 
-#### Environment Variable Reference
+The app deletes and recreates a Pinecone index with this name if its vector size doesn't match the embedding model.
 
-| Variable | Description | Example | Required |
-|---|---|---|---|
-| `GROQ_API_KEY` | API key for Groq LLM (routing, grading, generation) | `gsk_...` | ✅ Yes |
-| `OPENAI_API_KEY` | API key for OpenAI (embeddings and fallback LLM) | `sk-...` | ✅ Yes |
-| `TAVILY_API_KEY` | API key for Tavily web search | `tvly-...` | ✅ Yes |
-| `PINECONE_API_KEY` | API key for Pinecone vector database | `pckey-...` | ✅ Yes |
-| `PINECONE_INDEX_NAME` | Pinecone index name | `fde-it-support-rag` | ⚠️ Optional (default: `fde-it-support-rag`) |
-| `PINECONE_NAMESPACE` | Pinecone namespace for document isolation | `company-it-kb` | ⚠️ Optional (default: `company-it-kb`) |
-| `GROQ_MODEL` | Groq model identifier | `openai/gpt-oss-20b` | ⚠️ Optional (default: `openai/gpt-oss-20b`) |
-| `OPENAI_MODEL` | OpenAI model identifier | `gpt-4o-mini` | ⚠️ Optional (default: `gpt-4o-mini`) |
-| `EMBEDDING_MODEL` | Embedding model for vectorization | `text-embedding-3-small` | ⚠️ Optional (default: `text-embedding-3-small`) |
-| `ADMIN_API_KEY` | Secret key for admin endpoints (document ingestion) | `your-secure-key` | ⚠️ Optional (default: `change-me`) |
-| `APP_ENV` | Application environment | `development` or `production` | ⚠️ Optional (default: `development`) |
-
-**⚠️ Important Security Notes:**
-
-- Never commit `.env` to version control. Add it to `.gitignore`.
-- Change `ADMIN_API_KEY` to a secure random value in production.
-- Use environment variables instead of hardcoding secrets.
-- Restrict API key access to only the services that need them.
-
-### Step 4 — Load sample company knowledge
+Load the sample documents once, then start the app:
 
 ```bash
 python ingest_sample_kb.py
-```
-
-This demonstrates the RAG ingestion pipeline:
-
-```text
-Company Documents
-   ↓
-Load Documents
-   ↓
-Chunk Text
-   ↓
-HuggingFace Embeddings
-   ↓
-Pinecone Vector Database
-```
-
-### Step 5 — Run the application
-
-```bash
 python run.py
 ```
 
-Open:
+Open http://127.0.0.1:8080. API documentation is at http://127.0.0.1:8080/docs.
+
+## Try it
+
+| Question | Expected source |
+|---|---|
+| Hello! | `direct` |
+| How do I connect to the company VPN? | `private_kb` |
+| Can IT support ask me for my MFA code? | `private_kb` |
+| What is the latest Microsoft Teams outage guidance? | usually `web_search` |
+
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/health` | Health check |
+| `POST /api/chat` | Body `{"question": "..."}`. Returns `answer`, `source_used`, `trace`, `citations` and `rewritten_query` |
+| `POST /api/ingest` | File upload with the `X-Admin-Key` header |
+
+## Project layout
 
 ```text
-http://127.0.0.1:8000
+app/
+  api/routes.py          API endpoints
+  core/                  settings and logging
+  rag/workflow.py        LangGraph workflow
+  rag/vectorstore.py     embeddings and Pinecone
+  rag/state.py           shared state and grading schemas
+  services/              document loading and audit log
+data/sample_kb/          sample company IT documents
+templates/, static/      web interface
+ingest_sample_kb.py      loads the sample documents
+run.py                   starts the server
 ```
 
-FastAPI API docs:
+## Docker
 
-```text
-http://127.0.0.1:8000/docs
+```bash
+docker build -t docfirst .
+docker run --env-file .env -p 8080:8080 docfirst
 ```
 
----
+For Docker, write `.env` lines as `NAME=value`, with no spaces or quotes.
 
-## 8. Classroom Demo Scenarios
+## Current limitations
 
-### Demo A — Private KB Success
+- Loading the same document twice stores duplicate chunks.
+- The chat endpoint has no user authentication.
+- There are no automated tests yet.
 
-Ask:
+## Changes in this version
 
-> **How do I connect to the company VPN from home?**
+- Replaced OpenAI with Groq for the language model and Pinecone-hosted embeddings, so the project runs on free plans.
+- Renamed the project and rewrote the documentation to match the code.
 
-Expected path:
+## Credits
 
-```text
-Router → KB
-Private KB Retrieval
-KB Grade → GOOD
-Generate from Private KB
-```
-
-Teaching point:
-
-> Trusted internal company knowledge is preferred. No public web call is necessary.
-
----
-
-### Demo B — Company Policy Question
-
-Ask:
-
-> **Can IT support ask me to share my MFA code?**
-
-The internal handbook says employees must never share passwords or MFA codes with support personnel.
-
-Expected path:
-
-```text
-Router → KB
-Private KB Retrieval
-KB Grade → GOOD
-Private KB Answer
-```
-
-Teaching point:
-
-> RAG allows the model to answer using company-specific information it was never trained on.
-
----
-
-### Demo C — External / Current Information
-
-Ask:
-
-> **What is the latest Microsoft Teams outage guidance?**
-
-Expected path when internal documents do not answer it:
-
-```text
-Router → KB
-Private KB Retrieval
-KB Grade → WEAK
-Tavily Search
-Web Grade → GOOD
-Web Answer
-```
-
-Teaching point:
-
-> Agentic RAG can choose another information source rather than blindly answering from irrelevant vectors.
-
----
-
-### Demo D — Query Rewrite
-
-Ask a deliberately vague question such as:
-
-> **My work communication app is acting strange after the new update. What should I do?**
-
-If both KB and first external retrieval are weak, the workflow can rewrite the query and retry.
-
-Teaching point:
-
-> Retrieval failure does not immediately mean failure. An agent can improve the search query and try again while using a retry guard to avoid loops.
-
----
-
-### Demo E — Direct Conversation
-
-Ask:
-
-> **Hello!**
-
-Expected path:
-
-```text
-Router → DIRECT
-Direct Answer
-```
-
-Teaching point:
-
-> Not every message should trigger expensive vector search or web search.
-
----
-
-## 9. Document Upload Demo
-
-The sidebar contains **Add Company Document**.
-
-Use the `ADMIN_API_KEY` from `.env`.
-
-Upload one of:
-
-- `.pdf`
-- `.txt`
-- `.md`
-- `.docx`
-
-The backend performs:
-
-```text
-Upload
-  ↓
-Validate Type
-  ↓
-Load Text
-  ↓
-Recursive Chunking
-  ↓
-Embeddings
-  ↓
-Pinecone Indexing
-  ↓
-Immediately Available for Retrieval
-```
-
-This is useful in an FDE demonstration because the customer does not want to edit Python every time a new policy is published.
-
----
-
-## 10. API Endpoints
-
-### `GET /api/health`
-
-Health check.
-
-### `POST /api/chat`
-
-Request:
-
-```json
-{
-  "question": "How do I reset my company password?"
-}
-```
-
-Response contains:
-
-```json
-{
-  "answer": "...",
-  "source_used": "private_kb",
-  "trace": [
-    "Router → KB",
-    "Private KB retrieval → 4 chunks",
-    "KB evidence grade → GOOD",
-    "Answer generation → PRIVATE KB"
-  ],
-  "citations": []
-}
-```
-
-### `POST /api/ingest`
-
-Protected by the `X-Admin-Key` request header.
-
-Uploads a document and adds its chunks to Pinecone.
-
----
-
+Based on [Enterprise-IT-Support-Agentic-RAG-Copilot](https://github.com/entbappy/Enterprise-IT-Support-Agentic-RAG-Copilot) by entbappy, licensed under Apache 2.0. See `LICENSE`.

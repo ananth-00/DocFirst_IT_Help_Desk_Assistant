@@ -1,3 +1,4 @@
+# Modified by Ananthraj Manchikanti, 2026
 from functools import lru_cache
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -5,9 +6,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BASE_DIR = Path(__file__).resolve().parents[2]
 
 class Settings(BaseSettings):
-    app_name: str = "Enterprise IT Support Agentic RAG Copilot"
+    app_name: str = "DocFirst IT Help Desk Assistant"
     app_env: str = "development"
     openai_api_key: str = ""
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-20b"
     tavily_api_key: str = ""
     pinecone_api_key: str = ""
     pinecone_index_name: str = "fde-it-support-rag"

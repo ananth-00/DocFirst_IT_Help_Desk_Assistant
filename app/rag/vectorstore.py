@@ -1,7 +1,8 @@
+# Modified by Ananthraj Manchikanti, 2026
 import time
 from pinecone import Pinecone , ServerlessSpec
 from langchain_openai import OpenAIEmbeddings
-from langchain_pinecone import PineconeVectorStore
+from langchain_pinecone import PineconeEmbeddings, PineconeVectorStore
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -16,6 +17,7 @@ EMBEDDING_DIMENSIONS = {
     "text-embedding-3-large": 3072,
     "text-embedding-ada-002": 1536,
     "all-minilm-l6-v2": 384,
+    "llama-text-embed-v2": 1024,
 }
 
 
@@ -47,15 +49,13 @@ def get_embedding_dimension(model_name: str | None = None) -> int:
 def get_embeddings():
     global _embeddings
     if _embeddings is None:
-        if not settings.openai_api_key:
-            raise RuntimeError("OPENAI_API_KEY is missing")
-        _embeddings = OpenAIEmbeddings(
+        if not settings.pinecone_api_key:
+            raise RuntimeError("PINECONE_API_KEY is missing")
+        _embeddings = PineconeEmbeddings(
             model=settings.embedding_model,
-            api_key=settings.openai_api_key,
+            pinecone_api_key=settings.pinecone_api_key,
         )
     return _embeddings
-
-
 
 
 def ensure_index():

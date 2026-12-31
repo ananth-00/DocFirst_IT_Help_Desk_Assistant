@@ -216,3 +216,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# local only
+Agentic_rag/
+data/audit.db
+*.bak
